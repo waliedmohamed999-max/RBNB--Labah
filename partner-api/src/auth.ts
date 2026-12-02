@@ -26,7 +26,7 @@ export function signToken(payload: JwtPayload) {
 }
 
 export function signRefreshToken(payload: JwtPayload) {
-  return jwt.sign({ ...payload, type: "refresh" }, config.jwtSecret, { expiresIn: config.jwtRefreshExpiresIn as SignOptions["expiresIn"] });
+  return jwt.sign({ ...payload, type: "refresh" }, config.jwtSecret, { jwtid: crypto.randomUUID(), expiresIn: config.jwtRefreshExpiresIn as SignOptions["expiresIn"] });
 }
 
 export function hashRefreshToken(token: string) {
@@ -40,7 +40,7 @@ export function getTokenExpiresAt(token: string) {
 }
 
 export function verifyRefreshToken(token: string) {
-  const payload = jwt.verify(token, config.jwtSecret) as JwtPayload;
+  const payload = jwt.verify(token, config.jwtSecret, { algorithms: ["HS256"] }) as JwtPayload;
   if (payload.type !== "refresh") throw new HttpError(401, "Invalid refresh token.");
   return payload;
 }
@@ -51,7 +51,7 @@ export async function requireAuth(request: Request, _response: Response, next: N
   if (!token) return next(new HttpError(401, "Authentication required."));
 
   try {
-    const payload = jwt.verify(token, config.jwtSecret) as JwtPayload;
+    const payload = jwt.verify(token, config.jwtSecret, { algorithms: ["HS256"] }) as JwtPayload;
     if (payload.type !== "access") throw new HttpError(401, "Access token required.");
     const account = await query<{ role: "admin" | "partner"; partner_id: string | null; status: string | null }>(
       `SELECT u.role, p.id AS partner_id, p.status FROM users u LEFT JOIN partners p ON p.user_id = u.id WHERE u.id = $1`,
