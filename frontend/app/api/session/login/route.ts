@@ -21,7 +21,7 @@ type LoginRequestBody = {
 };
 
 function safeReturnUrl(value: unknown, fallback = "/dashboard") {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x20\x7f]/.test(value)) return fallback;
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || [...value].some((char) => char === "\\" || char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) return fallback;
   return value.length <= 200 ? value : fallback;
 }
 
