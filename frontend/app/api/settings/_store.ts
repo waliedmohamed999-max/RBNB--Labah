@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 
 export type StoredApiKey = {
   id: string;
@@ -84,12 +85,7 @@ export async function writeStore(next: Store) {
 }
 
 export function createToken(environment: "live" | "test" = "test") {
-  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let token = `sk_${environment}_`;
-  for (let index = 0; index < 32; index += 1) {
-    token += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return token;
+  return `sk_${environment}_${randomBytes(32).toString("hex")}`;
 }
 
 export function previewToken(token: string) {
