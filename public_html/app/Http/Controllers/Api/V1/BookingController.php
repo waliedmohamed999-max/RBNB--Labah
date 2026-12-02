@@ -67,7 +67,7 @@ class BookingController extends Controller
             'product_id' => ['required', 'integer'],
             'type' => ['required', 'string'],
             'checkin' => ['required', 'date'],
-            'checkout' => ['required', 'date'],
+            'checkout' => ['required', 'date', 'after:checkin'],
             'guests_count' => ['required', 'integer', 'min:1'],
             'first_name' => ['required', 'string', 'max:120'],
             'last_name' => ['required', 'string', 'max:120'],
@@ -238,7 +238,7 @@ class BookingController extends Controller
 
         $start = strtotime($checkin);
         $end = strtotime($checkout);
-        if (!$start || !$end) {
+        if (!$start || !$end || $end <= $start) {
             return null;
         }
 
