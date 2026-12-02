@@ -51,6 +51,7 @@ CREATE TABLE permissions (
 INSERT INTO permissions (key, label) VALUES
   ('create_service', 'Create service'),
   ('view_bookings', 'View bookings'),
+  ('create_booking', 'Create booking'),
   ('view_invoices', 'View invoices'),
   ('manage_services', 'Manage services'),
   ('manage_account', 'Manage account')

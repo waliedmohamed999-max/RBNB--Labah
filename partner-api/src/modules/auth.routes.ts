@@ -180,6 +180,15 @@ authRouter.post("/refresh", validate(refreshSchema), async (request, response, n
       throw new HttpError(401, "Invalid refresh token.");
     }
 
+    const account = await client.query<{ role: "admin" | "partner"; status: string | null }>(
+      "SELECT u.role, p.status FROM users u LEFT JOIN partners p ON p.user_id = u.id WHERE u.id = $1",
+      [payload.sub],
+    );
+    const current = account.rows[0];
+    if (!current || current.role !== payload.role || (current.role === "partner" && current.status !== "approved")) {
+      throw new HttpError(403, "Account is not authorized.");
+    }
+
     await client.query("UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1", [existing.rows[0].id]);
 
     const refreshToken = signRefreshToken({ sub: payload.sub, role: payload.role });

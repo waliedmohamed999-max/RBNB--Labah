@@ -13,12 +13,19 @@ class PaymentService
 {
     public function createIntent(int $bookingId, string $method, string $bookingTable = 'booking'): array
     {
+        if (!in_array($bookingTable, ['booking', 'bookings'], true) || !Schema::hasTable('payment_transactions')) {
+            return ['status' => 0, 'message' => __('Payment service unavailable')];
+        }
         $booking = $this->booking($bookingId, $bookingTable);
         if (!$booking) {
             return ['status' => 0, 'message' => __('Booking not found')];
         }
 
         $amount = (float)($booking->total ?? $booking->total_price ?? 0);
+        if ($amount <= 0 || in_array($booking->status ?? '', ['completed', 'canceled', 'cancelled', 'refunded'], true)
+            || in_array($booking->payment_status ?? '', ['paid', 'refunded'], true)) {
+            return ['status' => 0, 'message' => __('Booking is not payable')];
+        }
         $currency = app(FinanceSettingsService::class)->get('currency', 'SAR');
 
         $result = match ($method) {
@@ -57,6 +64,9 @@ class PaymentService
 
         try {
             $response = $this->executeGatewayRefund($transaction, $amount, $reason);
+            if (($response['status'] ?? '') !== 'succeeded') {
+                return ['status' => 0, 'message' => __('Refund not confirmed; reconciliation required')];
+            }
             $transaction->update([
                 'status' => 'refunded',
                 'refunded_amount' => (float)$transaction->refunded_amount + $amount,
@@ -82,10 +92,11 @@ class PaymentService
         $event = null;
 
         try {
-            if ($gateway === 'stripe') {
-                $event = $this->verifyStripeWebhook($request);
-                $payload = $event ? $event->toArray() : $payload;
+            if ($gateway !== 'stripe') {
+                return ['status' => 0, 'message' => __('Gateway webhook verification is not configured')];
             }
+            $event = $this->verifyStripeWebhook($request);
+            $payload = $event->toArray();
 
             $eventRecord = null;
             if (Schema::hasTable('payment_webhook_events')) {
@@ -203,11 +214,7 @@ class PaymentService
             return ['refund_id' => $refund->id, 'status' => $refund->status];
         }
 
-        return [
-            'refund_id' => 'manual-' . now()->timestamp,
-            'status' => 'manual_review',
-            'message' => 'Gateway refund marked for manual processing.',
-        ];
+        throw new \RuntimeException('Gateway refund integration is not configured');
     }
 
     private function applyWebhookPaymentState(string $gateway, array $payload): array
@@ -225,7 +232,7 @@ class PaymentService
             [$bookingTable, $bookingId] = explode('-', $bookingId, 2);
         }
 
-        if (!$bookingId) {
+        if (!$bookingId || !in_array($bookingTable, ['booking', 'bookings'], true)) {
             return ['status' => 0, 'message' => __('Webhook has no booking reference')];
         }
 
@@ -234,6 +241,22 @@ class PaymentService
         $failed = in_array($eventType, ['payment_intent.payment_failed', 'failed', 'F'], true);
 
         if ($paid || $failed) {
+            $object = $payload['data']['object'] ?? [];
+            $transaction = PaymentTransaction::query()->where('gateway', $gateway)
+                ->where('transaction_id', $object['id'] ?? '')
+                ->where('booking_table', $bookingTable)->where('booking_id', (int)$bookingId)->first();
+            if (!$transaction || strtolower((string)$transaction->currency) !== strtolower((string)($object['currency'] ?? ''))
+                || (int)round((float)$transaction->amount * 100) !== (int)($object['amount'] ?? -1)
+                || ($paid && (int)($object['amount_received'] ?? -1) !== (int)round((float)$transaction->amount * 100))) {
+                return ['status' => 0, 'message' => __('Payment reference or amount mismatch')];
+            }
+            if (in_array($transaction->status, ['paid', 'completed', 'refunded'], true)) {
+                return ['status' => 1, 'message' => __('Payment already processed')];
+            }
+            if ($failed) {
+                $transaction->update(['status' => 'failed']);
+                return ['status' => 1, 'message' => __('Payment attempt failed')];
+            }
             $status = $paid ? 'completed' : 'canceled';
             if (Schema::hasTable($bookingTable)) {
                 DB::table($bookingTable)
@@ -243,6 +266,7 @@ class PaymentService
 
             if ($paid) {
                 app(FinanceService::class)->recordBookingPayment((int)$bookingId, 'completed', $bookingTable);
+                $transaction->update(['status' => 'paid']);
             }
 
             return ['status' => 1, 'message' => __('Webhook processed')];
@@ -254,8 +278,8 @@ class PaymentService
     private function verifyStripeWebhook(Request $request)
     {
         $secret = get_option('stripe_webhook_secret', '');
-        if (!$secret) {
-            return null;
+        if (!$secret || !$request->header('Stripe-Signature')) {
+            throw new \RuntimeException('Webhook verification unavailable');
         }
 
         return \Stripe\Webhook::constructEvent(
@@ -267,7 +291,7 @@ class PaymentService
 
     private function booking(int $bookingId, string $bookingTable)
     {
-        if (!Schema::hasTable($bookingTable)) {
+        if (!in_array($bookingTable, ['booking', 'bookings'], true) || !Schema::hasTable($bookingTable)) {
             return null;
         }
         return DB::table($bookingTable)->where($bookingTable === 'booking' ? 'ID' : 'id', $bookingId)->first();

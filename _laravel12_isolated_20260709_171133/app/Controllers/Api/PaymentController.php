@@ -5,6 +5,8 @@ namespace App\Controllers\Api;
 use App\Services\Finance\PaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class PaymentController extends APIController
 {
@@ -20,6 +22,16 @@ class PaymentController extends APIController
                 'status' => 0,
                 'message' => $validator->errors(),
             ]);
+        }
+        $user = get_user_by_access_token($request->bearerToken());
+        $table = (string)$request->get('booking_table', 'booking');
+        if (!$user || !in_array($table, ['booking', 'bookings'], true) || !Schema::hasTable($table)) {
+            return response()->json(['status' => 0, 'message' => 'Booking unavailable'], 403);
+        }
+        $owned = DB::table($table)->where($table === 'booking' ? 'ID' : 'id', (int)$request->get('booking_id'))
+            ->where($table === 'booking' ? 'buyer' : 'user_id', $user->id)->exists();
+        if (!$owned) {
+            return response()->json(['status' => 0, 'message' => 'Booking unavailable'], 404);
         }
         return $this->sendJson(app(PaymentService::class)->createIntent(
             (int)$request->get('booking_id'),
@@ -40,6 +52,16 @@ class PaymentController extends APIController
                 'status' => 0,
                 'message' => $validator->errors(),
             ]);
+        }
+        $user = get_user_by_access_token($request->bearerToken());
+        $table = (string)$request->get('booking_table', 'booking');
+        if (!$user || !in_array($table, ['booking', 'bookings'], true) || !Schema::hasTable($table)) {
+            return response()->json(['status' => 0, 'message' => 'Booking unavailable'], 403);
+        }
+        $owned = DB::table($table)->where($table === 'booking' ? 'ID' : 'id', (int)$request->get('booking_id'))
+            ->where($table === 'booking' ? 'buyer' : 'user_id', $user->id)->exists();
+        if (!$owned) {
+            return response()->json(['status' => 0, 'message' => 'Booking unavailable'], 404);
         }
         return $this->sendJson(app(PaymentService::class)->createIntent(
             (int)$request->get('booking_id'),

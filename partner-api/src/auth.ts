@@ -26,7 +26,7 @@ export function signToken(payload: JwtPayload) {
 }
 
 export function signRefreshToken(payload: JwtPayload) {
-  return jwt.sign({ ...payload, type: "refresh" }, config.jwtSecret, { expiresIn: config.jwtRefreshExpiresIn as SignOptions["expiresIn"] });
+  return jwt.sign({ ...payload, type: "refresh" }, config.jwtSecret, { jwtid: crypto.randomUUID(), expiresIn: config.jwtRefreshExpiresIn as SignOptions["expiresIn"] });
 }
 
 export function hashRefreshToken(token: string) {
@@ -40,7 +40,7 @@ export function getTokenExpiresAt(token: string) {
 }
 
 export function verifyRefreshToken(token: string) {
-  const payload = jwt.verify(token, config.jwtSecret) as JwtPayload;
+  const payload = jwt.verify(token, config.jwtSecret, { algorithms: ["HS256"] }) as JwtPayload;
   if (payload.type !== "refresh") throw new HttpError(401, "Invalid refresh token.");
   return payload;
 }
@@ -51,8 +51,16 @@ export async function requireAuth(request: Request, _response: Response, next: N
   if (!token) return next(new HttpError(401, "Authentication required."));
 
   try {
-    const payload = jwt.verify(token, config.jwtSecret) as JwtPayload;
-    if (payload.type === "refresh") throw new HttpError(401, "Access token required.");
+    const payload = jwt.verify(token, config.jwtSecret, { algorithms: ["HS256"] }) as JwtPayload;
+    if (payload.type !== "access") throw new HttpError(401, "Access token required.");
+    const account = await query<{ role: "admin" | "partner"; partner_id: string | null; status: string | null }>(
+      `SELECT u.role, p.id AS partner_id, p.status FROM users u LEFT JOIN partners p ON p.user_id = u.id WHERE u.id = $1`,
+      [payload.sub],
+    );
+    const current = account.rows[0];
+    if (!current || current.role !== payload.role || (current.role === "partner" && current.status !== "approved")) {
+      return next(new HttpError(403, "Account is not authorized."));
+    }
     const permissions = await query<{ key: string }>(
       `SELECT pp.permission_key AS key
        FROM partners p
@@ -60,12 +68,11 @@ export async function requireAuth(request: Request, _response: Response, next: N
        WHERE p.user_id = $1 AND pp.enabled = true`,
       [payload.sub],
     );
-    const partner = await query<{ id: string }>("SELECT id FROM partners WHERE user_id = $1", [payload.sub]);
 
     request.user = {
       id: payload.sub,
-      role: payload.role,
-      partnerId: partner.rows[0]?.id,
+      role: current.role,
+      partnerId: current.partner_id ?? undefined,
       permissions: permissions.rows.map((item) => item.key),
     };
     return next();

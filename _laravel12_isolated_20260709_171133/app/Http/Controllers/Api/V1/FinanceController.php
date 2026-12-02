@@ -171,6 +171,7 @@ class FinanceController extends Controller
 
     public function saveSettings(FinanceSettingsRequest $request, FinanceSettingsService $settings)
     {
+        $this->requireUser();
         $saved = $settings->save($request->validated());
         return response()->json(['status' => 1, 'message' => __('Settings saved'), 'data' => $saved]);
     }
@@ -235,6 +236,9 @@ class FinanceController extends Controller
             abort(response()->json(['status' => 0, 'message' => 'Unauthorized'], 401));
         }
 
+        if (!$user->inRole('admin') && !$user->inRole('administrator') && !$user->inRole('superadmin')) {
+            abort(response()->json(['status' => 0, 'message' => 'Forbidden'], 403));
+        }
         return $user;
     }
 }

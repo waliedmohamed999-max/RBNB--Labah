@@ -9,7 +9,8 @@ class RefundPaymentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return (bool)Sentinel::getUser();
+        $user = Sentinel::getUser();
+        return $user && ($user->inRole('admin') || $user->inRole('administrator') || $user->inRole('superadmin'));
     }
 
     public function rules(): array
