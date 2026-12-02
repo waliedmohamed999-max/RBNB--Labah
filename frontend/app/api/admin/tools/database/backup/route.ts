@@ -7,5 +7,5 @@ export async function POST(request: NextRequest) {
 
   const csrfError = assertCsrf(request);
   if (csrfError) return csrfError;
-  return NextResponse.json({ status: 1, data: { id: `backup_${Date.now()}`, size: "132 MB", date: new Date().toISOString() } });
+  return NextResponse.json({ status: 0, message: "خدمة النسخ الاحتياطي الفعلية غير متاحة بعد." }, { status: 501 });
 }
