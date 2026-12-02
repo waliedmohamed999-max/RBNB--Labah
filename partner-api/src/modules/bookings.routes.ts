@@ -37,7 +37,7 @@ bookingsRouter.get("/", requirePermission("view_bookings"), async (request, resp
   }
 });
 
-bookingsRouter.post("/", requirePermission("view_bookings"), validate(createBookingSchema), async (request, response, next) => {
+bookingsRouter.post("/", requirePermission("create_booking"), validate(createBookingSchema), async (request, response, next) => {
   try {
     const partnerId = request.user?.partnerId;
     if (!partnerId) throw new HttpError(404, "Partner profile not found.");
