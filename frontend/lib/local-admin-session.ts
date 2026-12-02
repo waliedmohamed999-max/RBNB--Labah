@@ -5,10 +5,12 @@ export const LOCAL_ADMIN_COOKIE = "labayh_vercel_admin";
 
 // Local demo sessions are retired. Authentication must be verified by Laravel.
 export function encodeLocalAdminSession(_session: unknown): string {
+  void _session;
   throw new Error("Local administrator sessions are disabled.");
 }
 
 export function readLocalAdminSessionFromValue(_raw?: string): BridgeSessionUser | null {
+  void _raw;
   return null;
 }
 
