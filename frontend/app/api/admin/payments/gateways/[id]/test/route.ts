@@ -7,10 +7,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
   const csrfError = assertCsrf(request);
   if (csrfError) return csrfError;
-  const { id } = await context.params;
-  return NextResponse.json({
-    status: 1,
-    message: "تم اختبار الاتصال بنجاح.",
-    data: { gateway: id, latencyMs: 118, checkedAt: new Date().toISOString() },
-  });
+  await context.params;
+  return NextResponse.json({ status: 0, message: "اختبار الاتصال الفعلي ببوابة الدفع غير متاح بعد." }, { status: 501 });
 }
