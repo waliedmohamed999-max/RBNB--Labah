@@ -6,7 +6,6 @@ import {
   jsonError,
   readJsonBody,
 } from "@/lib/api-security";
-import { encodeLocalAdminSession, LOCAL_ADMIN_COOKIE } from "@/lib/local-admin-session";
 
 type LoginRequestBody = {
   email?: unknown;
@@ -21,69 +20,9 @@ type LoginRequestBody = {
   return_url?: unknown;
 };
 
-const DEFAULT_LOCAL_ADMIN_EMAIL = "admin@labayh.local";
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const LOCAL_ADMIN_EMAILS = new Set(
-  [DEFAULT_LOCAL_ADMIN_EMAIL, process.env.ADMIN_EMAIL]
-    .filter(Boolean)
-    .map((value) => String(value).toLowerCase()),
-);
-// In production, only an explicitly configured ADMIN_PASSWORD is accepted. If it isn't set,
-// this set is empty and local admin login is rejected outright instead of falling back to a
-// weak default password.
-const LOCAL_ADMIN_PASSWORDS = new Set(
-  [
-    process.env.ADMIN_PASSWORD,
-    ...(IS_PRODUCTION ? [] : [process.env.NEXT_PUBLIC_DEMO_ADMIN_PASSWORD, "password", "strong-password"]),
-  ]
-    .filter(Boolean)
-    .map((value) => String(value)),
-);
-
 function safeReturnUrl(value: unknown, fallback = "/dashboard") {
-  return typeof value === "string" && value.startsWith("/")
-    ? value.slice(0, 200)
-    : fallback;
-}
-
-function createLocalAdminSession() {
-  return {
-    id: 1,
-    email: DEFAULT_LOCAL_ADMIN_EMAIL,
-    mobile: "",
-    first_name: "Admin",
-    last_name: "",
-    display_name: "Admin",
-    avatar: "",
-    roles: ["admin", "administrator"],
-    dashboard_url: "/dashboard",
-  };
-}
-
-function localAdminLoginResponse(payload: LoginRequestBody, password: string) {
-  const email = String(payload.email ?? "").trim().toLowerCase();
-  if (!LOCAL_ADMIN_EMAILS.has(email) || !LOCAL_ADMIN_PASSWORDS.has(password)) {
-    return null;
-  }
-
-  const redirect = safeReturnUrl(payload.return_url);
-  const session = createLocalAdminSession();
-  const response = NextResponse.json({
-    status: 1,
-    message: "تم تسجيل الدخول بحساب الأدمن المحلي.",
-    redirect,
-    data: session,
-  });
-
-  response.cookies.set(LOCAL_ADMIN_COOKIE, encodeLocalAdminSession(session), {
-    httpOnly: true,
-    sameSite: "strict",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: payload.remember || payload.rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 8,
-  });
-
-  return response;
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x20\x7f]/.test(value)) return fallback;
+  return value.length <= 200 ? value : fallback;
 }
 
 export async function POST(request: NextRequest) {
@@ -109,11 +48,6 @@ export async function POST(request: NextRequest) {
 
   if (!isEmailLogin && (!mobile || code.some((digit) => digit.length !== 1))) {
     return jsonError("Invalid login request.", 422);
-  }
-
-  const localAdminResponse = isEmailLogin ? localAdminLoginResponse(payload, password) : null;
-  if (localAdminResponse) {
-    return localAdminResponse;
   }
 
   const controller = new AbortController();
@@ -147,9 +81,6 @@ export async function POST(request: NextRequest) {
     });
 
     const text = await upstream.text();
-    if (!upstream.ok && localAdminResponse) {
-      return localAdminResponse;
-    }
 
     const response = new NextResponse(text, {
       status: upstream.status,
@@ -161,11 +92,7 @@ export async function POST(request: NextRequest) {
     appendHardenedSetCookies(response, upstream);
     return response;
   } catch {
-    if (localAdminResponse) {
-      return localAdminResponse;
-    }
-
-    return jsonError("تعذر الوصول إلى خدمة تسجيل الدخول حاليا. استخدم حساب الأدمن المحلي أو اضبط رابط Laravel.", 503);
+    return jsonError("تعذر الوصول إلى خدمة تسجيل الدخول حاليا. يرجى المحاولة لاحقا.", 503);
   } finally {
     clearTimeout(timeout);
   }
