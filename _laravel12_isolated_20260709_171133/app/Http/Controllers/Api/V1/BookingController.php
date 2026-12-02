@@ -34,9 +34,12 @@ class BookingController extends Controller
         }
 
         $user = $this->currentUser($request);
+        if (!$user) {
+            return response()->json(['status' => 0, 'message' => 'Unauthorized'], 401);
+        }
         $bookingId = DB::table('bookings')->insertGetId([
             'product_id' => $request->get('product_id'),
-            'user_id' => $user ? $user->id : null,
+            'user_id' => $user->id,
             'checkin' => $request->get('checkin'),
             'checkout' => $request->get('checkout'),
             'guests_count' => $request->get('guests_count'),
@@ -151,10 +154,8 @@ class BookingController extends Controller
 
         do_action('hh_after_create_booking', $bookingId);
 
-        $paymentStatus = $request->get('payment_status', 'pending');
-        if (!in_array($paymentStatus, ['completed', 'incomplete', 'pending', 'cancelled'], true)) {
-            $paymentStatus = 'pending';
-        }
+        // Only a verified payment provider may mark a booking as paid.
+        $paymentStatus = 'pending';
 
         LegacyBookingController::get_inst()->updateBookingStatus($bookingId, $paymentStatus, true);
         do_action('hh_after_created_booking', $bookingId, $paymentStatus);
@@ -165,7 +166,7 @@ class BookingController extends Controller
 
         return response()->json([
             'status' => 1,
-            'message' => __('Booking completed successfully'),
+            'message' => __('Booking created; payment pending'),
             'data' => [
                 'booking_id' => (int)$bookingId,
                 'status' => $paymentStatus,
@@ -207,10 +208,14 @@ class BookingController extends Controller
             return response()->json(['status' => 0, 'message' => 'Unauthorized'], 401);
         }
 
-        DB::table('bookings')->where('id', $id)->update([
-            'status' => 'canceled',
-            'updated_at' => now(),
-        ]);
+        $updated = DB::table('bookings')->where('id', $id)
+            ->where('user_id', $user->id)
+            ->where('status', 'pending')
+            ->where('payment_status', 'unpaid')
+            ->update(['status' => 'canceled', 'updated_at' => now()]);
+        if (!$updated) {
+            return response()->json(['status' => 0, 'message' => 'Booking not available for cancellation'], 409);
+        }
 
         return response()->json(['status' => 1]);
     }
