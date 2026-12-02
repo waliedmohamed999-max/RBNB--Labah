@@ -56,7 +56,7 @@ class BookingController extends APIController
 			}
 
 			$paymentMethod = request()->get('payment');
-			$paymentStatus = request()->get('payment_status');
+			$paymentStatus = 'pending';
 			$payment = get_available_payments($paymentMethod);
 			if (!$payment) {
 				return $this->sendJson([
@@ -94,27 +94,15 @@ class BookingController extends APIController
 
 			do_action('hh_after_create_booking', $new_booking_id);
 
-			if ($paymentStatus == 'pending') {
-				\App\Controllers\BookingController::get_inst()->deleteBooking($new_booking_id);
-				return $this->sendJson([
-					'status' => 0,
-					'message' => __('The booking has not been completed')
-				]);
-			} else {
-				\App\Controllers\BookingController::get_inst()->updateBookingStatus($new_booking_id, $paymentStatus, true);
-
-				do_action('hh_after_created_booking', $new_booking_id, $paymentStatus);
-
-				$booking_object = get_booking($new_booking_id, $cart['serviceType']);
-
-				remove_user_meta($user_id, 'cart_data');
-
-				return $this->sendJson([
-					'status' => 1,
-					'message' => __('Successful booking'),
-					'token_code' => $booking_object->token_code
-				]);
-			}
+			// Keep the booking pending until a verified provider confirms payment.
+			$booking_object = get_booking($new_booking_id, $cart['serviceType']);
+			remove_user_meta($user_id, 'cart_data');
+			return $this->sendJson([
+				'status' => 1,
+				'message' => __('Booking created; payment pending'),
+				'token_code' => $booking_object->token_code ?? '',
+				'booking_id' => $new_booking_id,
+			]);
 		}
 		return $this->sendJson([
 			'status' => 0,
